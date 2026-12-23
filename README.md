@@ -197,13 +197,14 @@ pnpm serve
 ## GitHubでの公開
 
 - ソースコード: <https://github.com/onz321/html3dcad>
-- ブラウザで使えるビルド済みアプリ（GitHub Pages）: <https://onz321.github.io/html3dcad/>
-- `main` ブランチへ push すると [`.github/workflows/pages.yml`](.github/workflows/pages.yml) が依存関係を導入し、`pnpm typecheck`・`pnpm audit:contrast`・`pnpm build:external` を実行して `dist/` を GitHub Pages へデプロイします。
+- **ビルド済み成果物のダウンロード（GitHub Releases）**: <https://github.com/onz321/html3dcad/releases/latest>
+- オンラインデモ（GitHub Pages）は公開しません。配布はGitHub Releasesからのダウンロードのみです。
+- `main` ブランチへ push すると [`.github/workflows/ci.yml`](.github/workflows/ci.yml) が `pnpm typecheck`・`pnpm audit:contrast`・`pnpm build:external` を実行してビルドを検証します（デプロイは行いません）。
 - `v1.0.0` のようなタグ（`v*`）を push すると [`.github/workflows/release.yml`](.github/workflows/release.yml) が実行され、GitHub Releases に次のビルド済み成果物を添付します。
   - `html3dcad-single-<tag>.html`: OCCT WASMを内包した単一HTML（ダウンロードして `file://` で開ける完全版）
   - `html3dcad-external-<tag>.zip`: 軽量HTML＋外部WASM（`index.html` / `app.js` / `opencascade.wasm`）のHTTP配信用セット
   - `SHA256SUMS.txt`
-- ビルド用の大きな生成物（`dist/` や `node_modules/`）はリポジトリへコミットせず、GitHub Actions と GitHub Pages／Releases から配布します。
+- ビルド用の大きな生成物（`dist/` や `node_modules/`）はリポジトリへコミットせず、GitHub Releases から配布します。
 
 ## 開発
 
@@ -242,7 +243,7 @@ src/
   opencascade.d.ts   # opencascade.js の最小型定義
 serve.mjs            # dist/ のローカルHTTP配信（WASM用）
 .github/workflows/
-  pages.yml          # main push で GitHub Pages へデプロイ
+  ci.yml             # main push / PR で型チェック・監査・ビルド検証（デプロイなし）
   release.yml        # v* タグで単一HTML・外部WASMセットを Release 添付
 scripts/
   contrast-manifest.json # ライトモードの前景色×背景色の宣言（WCAG 2.2 AA）
