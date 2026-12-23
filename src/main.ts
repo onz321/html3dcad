@@ -6,6 +6,7 @@ import { store } from './store';
 import { scheduleSave, loadInitial, flushSave } from './persist';
 import { updateDimensionOverlay } from './dimension';
 import { updateEdgeOverlay, updateFaceOverlay } from './edgegap';
+import { ensureOcct } from './occt';
 
 initScene(document.getElementById('viewport') as HTMLCanvasElement);
 initTransform();
@@ -41,6 +42,42 @@ store.on('live', () => refreshProperties());
 store.on('data-changed', () => {
   refreshContentBounds();
   scheduleSave();
+});
+
+// ---- OCCT processing indicator / error reporting ----
+const busyEl = document.getElementById('busy-indicator') as HTMLDivElement;
+let busyCount = 0;
+let busyTimer: number | null = null;
+let busyText = '';
+store.on('busy', (payload) => {
+  const text = typeof payload === 'string' ? payload : null;
+  if (text) {
+    busyCount += 1;
+    busyText = text;
+    if (!busyEl.hidden) {
+      busyEl.textContent = text;
+    } else if (busyTimer === null) {
+      busyTimer = window.setTimeout(() => {
+        busyTimer = null;
+        if (busyCount > 0 && busyEl) {
+          busyEl.textContent = busyText;
+          busyEl.hidden = false;
+        }
+      }, 180);
+    }
+  } else {
+    busyCount = Math.max(0, busyCount - 1);
+    if (busyCount === 0 && busyEl) {
+      if (busyTimer !== null) {
+        clearTimeout(busyTimer);
+        busyTimer = null;
+      }
+      busyEl.hidden = true;
+    }
+  }
+});
+store.on('operation-error', (payload) => {
+  alert(payload instanceof Error ? payload.message : String(payload));
 });
 
 // ---- keyboard ----
@@ -98,6 +135,11 @@ window.addEventListener('beforeunload', () => flushSave());
 if (loadInitial()) {
   frameScene(store.items.map((i) => i.object));
 }
+
+// 全ソリッドの形状カーネルはOCCT。起動直後にバックグラウンドで読み込みを開始する。
+window.setTimeout(() => {
+  ensureOcct().catch((err) => console.warn('OCCT preload failed', err));
+}, 150);
 
 // ---- render loop ----
 function loop(): void {

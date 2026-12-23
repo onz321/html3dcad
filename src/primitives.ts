@@ -1,15 +1,6 @@
-import * as THREE from 'three';
-import { createBodyMaterial } from './appearance';
 import { MIN_DIMENSION } from './defaults';
 
 export type PrimitiveType = 'box' | 'sphere' | 'cylinder' | 'cone' | 'torus';
-
-export interface PrimitiveBuild {
-  mesh: THREE.Mesh;
-  type: PrimitiveType;
-  params: Record<string, number>;
-  halfHeight: number;
-}
 
 export const PRIMITIVE_LABELS: Record<PrimitiveType, string> = {
   box: '直方体',
@@ -50,74 +41,43 @@ export const PRIMITIVE_PARAMS: Record<PrimitiveType, ParamDef[]> = {
   ],
 };
 
-/** 既存メッシュのジオメトリだけを作り直す（トランスフォーム・マテリアルは維持）。 */
-export function rebuildPrimitiveGeometry(mesh: THREE.Mesh, type: PrimitiveType, params: Record<string, number>): void {
-  const built = createPrimitiveMesh(type, '#ffffff', params);
-  const old = mesh.geometry;
-  mesh.geometry = built.mesh.geometry;
-  old.dispose();
+const DEFAULT_PARAMS: Record<PrimitiveType, Record<string, number>> = {
+  box: { width: 2, height: 2, depth: 2 },
+  sphere: { radius: 1 },
+  cylinder: { radiusTop: 0.75, radiusBottom: 0.75, height: 2 },
+  cone: { radius: 1, height: 2 },
+  torus: { radius: 1, tube: 0.4 },
+};
+
+/** 新規作成・旧保存データ復元で使う既定寸法（すべてOCCTの形状生成へ渡す）。 */
+export function defaultPrimitiveParams(type: PrimitiveType): Record<string, number> {
+  return { ...DEFAULT_PARAMS[type] };
 }
 
-export function createPrimitiveMesh(
-  type: PrimitiveType,
-  color: string,
-  params: Record<string, number> = {},
-): PrimitiveBuild {
-  const material = createBodyMaterial(color);
-
-  let geometry: THREE.BufferGeometry;
-  let resolved: Record<string, number>;
-  let halfHeight: number;
-
-  switch (type) {
-    case 'box': {
-      const w = params.width ?? 2;
-      const h = params.height ?? 2;
-      const d = params.depth ?? 2;
-      geometry = new THREE.BoxGeometry(w, h, d);
-      resolved = { width: w, height: h, depth: d };
-      halfHeight = h / 2;
-      break;
+/** 保存値に欠損や下限未満があってもOCCTへ渡せるよう、有限値・下限で補完する。 */
+export function resolvePrimitiveParams(type: PrimitiveType, raw: Record<string, number> | undefined): Record<string, number> {
+  const out = defaultPrimitiveParams(type);
+  if (raw && typeof raw === 'object') {
+    for (const def of PRIMITIVE_PARAMS[type]) {
+      const value = raw[def.key];
+      if (typeof value === 'number' && Number.isFinite(value)) out[def.key] = Math.max(value, def.min);
     }
-    case 'sphere': {
-      const r = params.radius ?? 1;
-      geometry = new THREE.SphereGeometry(r, 48, 32);
-      resolved = { radius: r };
-      halfHeight = r;
-      break;
-    }
-    case 'cylinder': {
-      const rt = params.radiusTop ?? 0.75;
-      const rb = params.radiusBottom ?? 0.75;
-      const h = params.height ?? 2;
-      geometry = new THREE.CylinderGeometry(rt, rb, h, 48);
-      resolved = { radiusTop: rt, radiusBottom: rb, height: h };
-      halfHeight = h / 2;
-      break;
-    }
-    case 'cone': {
-      const r = params.radius ?? 1;
-      const h = params.height ?? 2;
-      geometry = new THREE.ConeGeometry(r, h, 48);
-      resolved = { radius: r, height: h };
-      halfHeight = h / 2;
-      break;
-    }
-    case 'torus': {
-      const R = params.radius ?? 1;
-      const tube = params.tube ?? 0.4;
-      geometry = new THREE.TorusGeometry(R, tube, 24, 64);
-      geometry.rotateX(Math.PI / 2);
-      resolved = { radius: R, tube };
-      halfHeight = tube;
-      break;
-    }
-    default:
-      throw new Error(`unknown primitive type: ${type}`);
   }
+  return out;
+}
 
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return { mesh, type, params: resolved, halfHeight };
+/** 地面上（Y=0）に置くための中心高さ。OCCT形状は原点中心で生成する。 */
+export function primitiveHalfHeight(type: PrimitiveType, params: Record<string, number>): number {
+  switch (type) {
+    case 'box':
+    case 'cylinder':
+    case 'cone':
+      return (params.height ?? 2) / 2;
+    case 'sphere':
+      return params.radius ?? 1;
+    case 'torus':
+      return params.tube ?? 0.4;
+    default:
+      return 0;
+  }
 }

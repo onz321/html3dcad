@@ -1,9 +1,8 @@
 import { store, type TransformMode, type PipePlane, type Item, type GapAxis } from './store';
 import { PRIMITIVE_TYPES, PRIMITIVE_LABELS, PRIMITIVE_PARAMS } from './primitives';
 import * as THREE from 'three';
-import { exportPNG, frameScene, homeView, zoomFit, is2DView, getVisibleGapAxes } from './scene';
+import { exportPNG, homeView, zoomFit, is2DView, getVisibleGapAxes } from './scene';
 import { saveJSON, loadJSONFile, newProject } from './persist';
-import { parseDxf, extractContours } from './dxf';
 import { parseRouteText, formatRouteText } from './route';
 import { setGapAnnotation } from './dimension';
 import { MIN_DIMENSION } from './defaults';
@@ -62,7 +61,6 @@ let gapMoveWhich: 'selected' | 'other' = 'selected';
 const modeButtons = new Map<TransformMode, HTMLButtonElement>();
 const planeButtons = new Map<PipePlane, HTMLButtonElement>();
 let fileInput: HTMLInputElement;
-let dxfInput: HTMLInputElement;
 let occtPartnerId: string | null = null;
 let occtMessage = '';
 let occtMessageIsError = false;
@@ -228,7 +226,6 @@ export function initUI(): void {
   fileRow.append(
     el('button', { class: 'tool-btn', text: '保存(JSON)', on: { click: () => saveJSON() } }),
     el('button', { class: 'tool-btn', text: '読込(JSON)', on: { click: () => fileInput.click() } }),
-    el('button', { class: 'tool-btn', text: '読込(DXF)', on: { click: () => dxfInput.click() } }),
     el('button', { class: 'tool-btn', text: '新規作成', on: { click: () => { if (confirm('すべてのオブジェクトを削除して新規作成しますか？')) newProject(); } } }),
     el('button', { class: 'tool-btn', text: 'PNG書出し', on: { click: () => exportPNG() } }),
   );
@@ -240,13 +237,6 @@ export function initUI(): void {
     const f = fileInput.files?.[0];
     if (f) loadJSONFile(f);
     fileInput.value = '';
-  });
-
-  dxfInput = document.getElementById('dxf-input') as HTMLInputElement;
-  dxfInput.addEventListener('change', () => {
-    const f = dxfInput.files?.[0];
-    if (f) importDxfFile(f);
-    dxfInput.value = '';
   });
 
   refreshToolbar();
@@ -269,32 +259,6 @@ function togglePipe(): void {
     else store.cancelPipe();
   } else {
     store.startPipe();
-  }
-}
-
-async function importDxfFile(file: File): Promise<void> {
-  const text = await file.text();
-  const dxf = parseDxf(text);
-  if (!dxf) {
-    alert('DXF の解析に失敗しました');
-    return;
-  }
-  const contours = extractContours(dxf);
-  if (contours.length === 0) {
-    alert('押し出し可能な閉じた輪郭が見つかりませんでした（CIRCLE / 閉じたポリラインに対応）');
-    return;
-  }
-  const depthStr = prompt(`押し出し深さ (mm) — ${contours.length} 個の輪郭`, '5');
-  const parsed = parseFloat(depthStr ?? '5');
-  const depth = Number.isFinite(parsed) && parsed > 0 ? parsed : 5;
-  let added = 0;
-  for (const contour of contours) {
-    if (store.addExtruded(contour, depth)) added += 1;
-  }
-  if (added > 0) {
-    frameScene(store.items.map((i) => i.object));
-  } else {
-    alert('押し出しに失敗しました');
   }
 }
 
@@ -335,7 +299,7 @@ export function refreshList(): void {
   const selId = store.selection?.id ?? null;
   for (const item of store.items) {
     const swatch = el('span', { class: 'swatch', style: `background:${item.color}` });
-    const suffix = item.kind === 'pipe' ? ' (パイプ)' : item.kind === 'extrude' ? ' (押出し)' : '';
+    const suffix = item.kind === 'pipe' ? ' (パイプ)' : '';
     const label = el('span', { text: `${item.name}${suffix}` });
     const eye = el('button', {
       class: 'eye-btn',
@@ -421,8 +385,6 @@ export function refreshProperties(): void {
 
   if (item.kind === 'pipe') {
     root.append(pipeProperties(item));
-  } else if (item.kind === 'extrude') {
-    root.append(extrudeProperties(item));
   } else {
     root.append(primitiveProperties(item));
   }
@@ -481,21 +443,6 @@ function primitiveProperties(item: Item): Node {
       wrap.append(group);
     }
   }
-  addTransformFields(wrap, item.object as THREE.Object3D);
-  return wrap;
-}
-
-function extrudeProperties(item: Item): Node {
-  const wrap = el('div');
-  const ex = item.extrude!;
-
-  const group = el('div', { class: 'prop-group' });
-  group.append(el('label', { class: 'prop-label', text: '押し出し深さ (mm)' }));
-  const dInput = el('input', { type: 'number', step: 'any', min: String(MIN_DIMENSION), value: String(round(ex.depth)) });
-  bindNumberInput(dInput, (v) => store.setExtrudeDepth(item, v));
-  group.append(dInput);
-  wrap.append(group);
-
   addTransformFields(wrap, item.object as THREE.Object3D);
   return wrap;
 }
@@ -740,7 +687,7 @@ function gapAdjuster(item: Item): Node {
 
   const select = el('select', { class: 'gap-select' });
   for (const o of others) {
-    const suffix = o.kind === 'pipe' ? ' (パイプ)' : o.kind === 'extrude' ? ' (押出し)' : '';
+    const suffix = o.kind === 'pipe' ? ' (パイプ)' : '';
     const opt = el('option', { value: o.id, text: `${o.name}${suffix}` });
     if (o.id === other.id) opt.selected = true;
     select.append(opt);

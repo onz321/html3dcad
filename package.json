@@ -1,6 +1,6 @@
 {
   "name": "html3dcad",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -13,7 +13,6 @@
     "audit:contrast": "node scripts/audit-contrast.mjs"
   },
   "dependencies": {
-    "dxf-parser": "^1.1.2",
     "opencascade.js": "1.1.1",
     "three": "^0.188.0"
   },

@@ -10,7 +10,6 @@ override those terms.
 | Component | Version | License | Copyright / License text |
 | --- | --- | --- | --- |
 | [three.js](https://github.com/mrdoob/three.js) | 0.188.0 | MIT | © 2010-2026 three.js authors — [`licenses/three-LICENSE.txt`](licenses/three-LICENSE.txt) |
-| [dxf-parser](https://github.com/gdsestimating/dxf-parser) | 1.1.2 | MIT | GDS Storefront Estimating / contributors — [`licenses/dxf-parser-LICENSE.txt`](licenses/dxf-parser-LICENSE.txt) |
 | [opencascade.js](https://github.com/donalffons/opencascade.js) | 1.1.1 | LGPL-2.1-only | opencascade.js and Open CASCADE Technology (OCCT) — full LGPL 2.1 text in [`THIRD_PARTY_NOTICES-opencascade.js.txt`](THIRD_PARTY_NOTICES-opencascade.js.txt) |
 
 ### Open CASCADE Technology (OCCT) / opencascade.js

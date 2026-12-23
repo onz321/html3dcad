@@ -353,7 +353,7 @@ export function pickPlacementPoint(e: MouseEvent, plane: PipePlane): THREE.Vecto
   return snapPoint(raw, normal, store.pipeOffset, 0.5, store.getSnapCandidates(), radius);
 }
 
-/** 画面上のクリック位置で、表示中の立体図形（プリミティブ／押し出し）の表面を拾う。 */
+/** 画面上のクリック位置で、表示中の立体図形（OCCT B-repソリッド）の表面を拾う。 */
 function pickSurface(e: MouseEvent): { item: Item; point: THREE.Vector3 } | null {
   aimRay(e);
 

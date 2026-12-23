@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { getScene } from './scene';
-import { createPrimitiveMesh, rebuildPrimitiveGeometry, PRIMITIVE_LABELS, type PrimitiveType } from './primitives';
+import {
+  defaultPrimitiveParams,
+  primitiveHalfHeight,
+  resolvePrimitiveParams,
+  PRIMITIVE_LABELS,
+  type PrimitiveType,
+} from './primitives';
 import { createPipeMesh, rebuildTube, createMarker, markerRadiusFor } from './pipe';
-import { createExtrudedMesh, extrudeGeometry, type Vec2 } from './extrude';
 import { measureGap, type GapAxis } from './gap';
-import { DEFAULT_PIPE_DIAMETER, DEFAULT_EXTRUDE_DEPTH, MIN_DIMENSION } from './defaults';
-import { createBrepDisplayMesh, type BrepMeshData } from './brepMesh';
+import { DEFAULT_PIPE_DIAMETER, MIN_DIMENSION } from './defaults';
+import { createBrepDisplayMesh, updateBrepDisplayMesh, type BrepMeshData } from './brepMesh';
+import { occtPrimitiveData } from './occt';
 import {
   DEFAULT_BODY_COLOR,
   LEGACY_PALETTE,
@@ -47,11 +53,6 @@ export interface PipeData {
   handle: THREE.Group;
 }
 
-export interface ExtrudeData {
-  points: Vec2[];
-  depth: number;
-}
-
 export interface BrepData {
   step: string;
   mesh: BrepMeshData;
@@ -67,7 +68,7 @@ interface PipeSpec {
 
 export interface Item {
   id: string;
-  kind: 'primitive' | 'pipe' | 'extrude' | 'brep';
+  kind: 'primitive' | 'pipe' | 'brep';
   name: string;
   color: string;
   /** 不透明度（0..1、既定 1=不透明）。 */
@@ -76,13 +77,12 @@ export interface Item {
   object: THREE.Object3D;
   primitive?: PrimitiveData;
   pipe?: PipeData;
-  extrude?: ExtrudeData;
   brep?: BrepData;
 }
 
 export interface SerializedItem {
   id: string;
-  kind: 'primitive' | 'pipe' | 'extrude' | 'brep';
+  kind: 'primitive' | 'pipe' | 'brep';
   name: string;
   color: string;
   opacity?: number;
@@ -95,8 +95,6 @@ export interface SerializedItem {
   diameter?: number;
   closed?: boolean;
   points?: [number, number, number][];
-  depth?: number;
-  contour?: [number, number][];
   brep?: string;
   mesh?: BrepMeshData;
 }
@@ -150,6 +148,10 @@ class Store {
   private outline: THREE.LineSegments | null = null;
   private outlineOwner: string | null = null;
   private outlineGeo: THREE.BufferGeometry | null = null;
+  /** OCCTで再生成中のプリミティブ（保存時は古いSTEP/メッシュを書かず、復元時に再生成させる）。 */
+  private pendingPrimitiveRebuild = new Map<string, number>();
+  private primitiveTimers = new Map<string, number>();
+  private primitiveRebuildCounter = 0;
 
   on(event: string, cb: Listener): void {
     (this.listeners[event] ||= []).push(cb);
@@ -284,66 +286,37 @@ class Store {
   }
 
   // ---- primitives ----
-  addPrimitive(type: PrimitiveType): void {
-    this.beginUndo();
+  /**
+   * プリミティブはOCCT B-repとして生成し、テッセレーション結果を表示メッシュへ載せる。
+   * 寸法パラメータとSTEPデータが形状の正本で、Three.jsメッシュは表示キャッシュ。
+   */
+  async addPrimitive(type: PrimitiveType): Promise<void> {
     const color = DEFAULT_BODY_COLOR;
-    const { mesh, params, halfHeight } = createPrimitiveMesh(type, color);
-    mesh.position.set(0, halfHeight, 0);
-    const name = this.nextName(PRIMITIVE_LABELS[type]);
-    const item: Item = {
-      id: genId(),
-      kind: 'primitive',
-      name,
-      color,
-      visible: true,
-      object: mesh,
-      primitive: { type, params },
-    };
-    this.registerItem(item, () => getScene().add(mesh));
-  }
-
-  // ---- DXF 押し出し ----
-  addExtruded(points: Vec2[], depth: number): boolean {
-    const c = DEFAULT_BODY_COLOR;
-    let mesh: THREE.Mesh;
+    const params = defaultPrimitiveParams(type);
+    this.emit('busy', `OCCT: ${PRIMITIVE_LABELS[type]} を生成中…`);
     try {
-      mesh = createExtrudedMesh(points, depth, c);
+      const data = await occtPrimitiveData(type, params);
+      const mesh = createBrepDisplayMesh(color, data.mesh);
+      mesh.position.set(0, primitiveHalfHeight(type, params), 0);
+      const name = this.nextName(PRIMITIVE_LABELS[type]);
+      const item: Item = {
+        id: genId(),
+        kind: 'primitive',
+        name,
+        color,
+        visible: true,
+        object: mesh,
+        primitive: { type, params },
+        brep: data,
+      };
+      this.beginUndo();
+      this.registerItem(item, () => getScene().add(mesh));
     } catch (err) {
-      console.warn('failed to create extruded mesh', err);
-      return false;
+      console.error('failed to create OCCT primitive', err);
+      this.emit('operation-error', err instanceof Error ? err.message : String(err));
+    } finally {
+      this.emit('busy', null);
     }
-    this.beginUndo();
-    const name = this.nextName('押出し');
-    const item: Item = {
-      id: genId(),
-      kind: 'extrude',
-      name,
-      color: c,
-      object: mesh,
-      extrude: { points: points.map((p) => ({ x: p.x, y: p.y })), depth: Math.max(depth, MIN_DIMENSION) },
-    };
-    this.registerItem(item, () => getScene().add(mesh));
-    return true;
-  }
-
-  rebuildExtrude(item: Item): void {
-    if (!item.extrude) return;
-    const mesh = item.object as THREE.Mesh;
-    const old = mesh.geometry;
-    try {
-      mesh.geometry = extrudeGeometry(item.extrude.points, item.extrude.depth);
-    } catch (err) {
-      console.warn('failed to rebuild extruded mesh', err);
-      return;
-    }
-    old.dispose();
-  }
-
-  setExtrudeDepth(item: Item, depth: number): void {
-    if (!item.extrude) return;
-    item.extrude.depth = Math.max(depth, MIN_DIMENSION);
-    this.rebuildExtrude(item);
-    this.refreshOutline();
   }
 
   // ---- pipe placement ----
@@ -486,7 +459,7 @@ class Store {
       }
     }
 
-    // 実際の形状頂点（曲面・押し出し輪郭など）をサンプリング
+    // 実際の形状頂点（OCCTテッセレーションの曲面など）をサンプリング
     const mesh = item.object as THREE.Mesh;
     const pos = mesh.geometry?.getAttribute('position') as THREE.BufferAttribute | undefined;
     if (!pos || !pos.count) return pts;
@@ -856,9 +829,55 @@ class Store {
   setPrimitiveParam(item: Item, key: string, value: number): void {
     if (!item.primitive || !Number.isFinite(value)) return;
     item.primitive.params = { ...item.primitive.params, [key]: Math.max(value, MIN_DIMENSION) };
-    rebuildPrimitiveGeometry(item.object as THREE.Mesh, item.primitive.type, item.primitive.params);
     this.markDataChanged();
-    if (this.selection?.id === item.id) this.refreshOutline();
+    this.schedulePrimitiveRebuild(item);
+  }
+
+  private schedulePrimitiveRebuild(item: Item, immediate = false): void {
+    if (!item.primitive) return;
+    const id = item.id;
+    const oldTimer = this.primitiveTimers.get(id);
+    if (oldTimer !== undefined) {
+      clearTimeout(oldTimer);
+      this.primitiveTimers.delete(id);
+    }
+    const seq = ++this.primitiveRebuildCounter;
+    this.pendingPrimitiveRebuild.set(id, seq);
+    const timer = window.setTimeout(() => {
+      this.primitiveTimers.delete(id);
+      void this.rebuildPrimitiveWithOcct(item, seq);
+    }, immediate ? 0 : 45);
+    this.primitiveTimers.set(id, timer);
+  }
+
+  /** 寸法変更をOCCTで再生成し、最新の要求だけを表示メッシュ・STEPキャッシュへ反映する。 */
+  private async rebuildPrimitiveWithOcct(item: Item, seq: number): Promise<void> {
+    const primitive = item.primitive;
+    if (!primitive || this.pendingPrimitiveRebuild.get(item.id) !== seq) return;
+    const type = primitive.type;
+    const params = { ...primitive.params };
+    this.emit('busy', `OCCT: ${PRIMITIVE_LABELS[type]} を更新中…`);
+    try {
+      const data = await occtPrimitiveData(type, params);
+      if (
+        this.pendingPrimitiveRebuild.get(item.id) !== seq ||
+        !this.items.includes(item) ||
+        !item.primitive
+      ) {
+        return;
+      }
+      item.brep = data;
+      updateBrepDisplayMesh(item.object as THREE.Mesh, data.mesh);
+      this.pendingPrimitiveRebuild.delete(item.id);
+      if (this.selection?.id === item.id) this.refreshOutline();
+      this.markDataChanged();
+    } catch (err) {
+      console.error('failed to rebuild OCCT primitive', err);
+      if (this.pendingPrimitiveRebuild.get(item.id) === seq) this.pendingPrimitiveRebuild.delete(item.id);
+      this.emit('operation-error', err instanceof Error ? err.message : String(err));
+    } finally {
+      this.emit('busy', null);
+    }
   }
 
   toggleVisible(item: Item): void {
@@ -927,6 +946,12 @@ class Store {
   }
 
   private destroyItem(item: Item): void {
+    const timer = this.primitiveTimers.get(item.id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.primitiveTimers.delete(item.id);
+    }
+    this.pendingPrimitiveRebuild.delete(item.id);
     getScene().remove(item.object);
     this.disposeObject(item.object);
     this.detachPipeExtras(item);
@@ -980,13 +1005,12 @@ class Store {
       items: this.items.map((item) => {
         const base = { ...this.serializeBase(item), ...this.serializeTransform(item) };
         if (item.kind === 'primitive') {
-          return { ...base, type: item.primitive!.type, params: item.primitive!.params };
-        }
-        if (item.kind === 'extrude') {
+          const ready = !!item.brep && !this.pendingPrimitiveRebuild.has(item.id);
           return {
             ...base,
-            depth: item.extrude!.depth,
-            contour: item.extrude!.points.map((p) => [p.x, p.y] as [number, number]),
+            type: item.primitive!.type,
+            params: item.primitive!.params,
+            ...(ready ? { brep: item.brep!.step, mesh: item.brep!.mesh } : {}),
           };
         }
         if (item.kind === 'brep') {
@@ -1021,19 +1045,31 @@ class Store {
     for (const ser of sourceItems) {
       try {
         if (ser.kind === 'primitive') {
-          if (!ser.type || !ser.params) continue;
+          if (!ser.type) continue;
           const base = this.restoreBase(ser, PRIMITIVE_LABELS[ser.type]);
-          const { mesh } = createPrimitiveMesh(ser.type, base.color, ser.params);
+          const params = resolvePrimitiveParams(ser.type, ser.params);
+          const cached =
+            ser.brep && ser.mesh && Array.isArray(ser.mesh.positions) && Array.isArray(ser.mesh.indices)
+              ? { step: ser.brep, mesh: ser.mesh }
+              : null;
+          // 旧保存データ（STEPキャッシュ無し）は空メッシュで復元し、直後にOCCTで再生成する
+          const mesh = createBrepDisplayMesh(
+            base.color,
+            cached ? cached.mesh : { positions: [0, 0, 0], indices: [] },
+          );
           this.applySerializedTransform(mesh, ser);
           mesh.visible = base.visible !== false;
           applyItemOpacity(mesh, base.opacity ?? 1);
-          this.items.push({
+          const item: Item = {
             ...base,
             kind: 'primitive',
             object: mesh,
-            primitive: { type: ser.type, params: ser.params },
-          });
+            primitive: { type: ser.type, params },
+            brep: cached ?? undefined,
+          };
+          this.items.push(item);
           getScene().add(mesh);
+          if (!cached) this.schedulePrimitiveRebuild(item, true);
         } else if (ser.kind === 'pipe') {
           const points = (ser.points || []).map((p) => new THREE.Vector3(p[0], p[1], p[2]));
           if (points.length < 2) continue;
@@ -1052,21 +1088,6 @@ class Store {
           applyItemOpacity(item.object, base.opacity ?? 1);
           this.items.push(item);
           this.attachPipe(item);
-        } else if (ser.kind === 'extrude') {
-          const points = (ser.contour || []).map((p) => ({ x: p[0], y: p[1] }));
-          if (points.length < 3) continue;
-          const base = this.restoreBase(ser, '押出し');
-          const mesh = createExtrudedMesh(points, ser.depth || DEFAULT_EXTRUDE_DEPTH, base.color);
-          this.applySerializedTransform(mesh, ser);
-          mesh.visible = base.visible !== false;
-          applyItemOpacity(mesh, base.opacity ?? 1);
-          this.items.push({
-            ...base,
-            kind: 'extrude',
-            object: mesh,
-            extrude: { points, depth: ser.depth || DEFAULT_EXTRUDE_DEPTH },
-          });
-          getScene().add(mesh);
         } else if (ser.kind === 'brep') {
           if (!ser.brep || !ser.mesh || !Array.isArray(ser.mesh.positions) || !Array.isArray(ser.mesh.indices)) continue;
           const base = this.restoreBase(ser, 'B-rep');

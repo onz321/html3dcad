@@ -75,33 +75,20 @@ function direction(oc: any, scope: OcctScope, x: number, y: number, z: number): 
   return scope.add(new oc.gp_Dir_4(x, y, z));
 }
 
-function vector(oc: any, scope: OcctScope, x: number, y: number, z: number): any {
-  return scope.add(new oc.gp_Vec_4(x, y, z));
-}
-
-function cleanContour(points: { x: number; y: number }[]): { x: number; y: number }[] {
-  const out: { x: number; y: number }[] = [];
-  for (const p of points) {
-    const last = out[out.length - 1];
-    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 1e-5) out.push({ x: p.x, y: p.y });
-  }
-  if (out.length > 2 && Math.hypot(out[0].x - out[out.length - 1].x, out[0].y - out[out.length - 1].y) <= 1e-5) {
-    out.pop();
-  }
-  return out;
-}
-
-function primitiveShape(oc: any, scope: OcctScope, item: Item): any {
-  const primitive = item.primitive;
-  if (!primitive) throw new Error('プリミティブデータがありません');
-  const params = primitive.params;
+/** パラメータからOCCTのプリミティブB-rep形状を生成する（すべてのソリッド生成の共通経路）。 */
+function primitiveFromParams(
+  oc: any,
+  scope: OcctScope,
+  type: NonNullable<Item['primitive']>['type'],
+  params: Record<string, number>,
+): any {
   const make = (maker: any): any => {
     scope.add(maker);
     const shape = maker.Shape();
     scope.add(shape);
     return shape;
   };
-  switch (primitive.type) {
+  switch (type) {
     case 'box': {
       const w = params.width ?? 2;
       const h = params.height ?? 2;
@@ -146,29 +133,14 @@ function primitiveShape(oc: any, scope: OcctScope, item: Item): any {
       return make(new oc.BRepPrimAPI_MakeTorus_5(ax, r, tube));
     }
     default:
-      throw new Error(`OCCTで未対応のプリミティブ種別です: ${String(primitive.type)}`);
+      throw new Error(`OCCTで未対応のプリミティブ種別です: ${String(type)}`);
   }
 }
 
-function extrudeShape(oc: any, scope: OcctScope, item: Item): any {
-  const ex = item.extrude;
-  if (!ex) throw new Error('押し出しデータがありません');
-  const pts = cleanContour(ex.points);
-  if (pts.length < 3) throw new Error('押し出し輪郭の頂点が不足しています');
-  const polygon = scope.add(new oc.BRepBuilderAPI_MakePolygon_1());
-  for (const p of pts) {
-    polygon.Add_1(point(oc, scope, p.x, 0, p.y));
-  }
-  polygon.Close();
-  const wire = scope.add(polygon.Wire());
-  const faceMaker = scope.add(new oc.BRepBuilderAPI_MakeFace_15(wire, true));
-  if (faceMaker.IsDone && !faceMaker.IsDone()) throw new Error('押し出しの基準面を生成できませんでした');
-  const face = scope.add(faceMaker.Face());
-  const depth = Math.max(ex.depth, 0.01);
-  const prism = scope.add(new oc.BRepPrimAPI_MakePrism_1(face, vector(oc, scope, 0, depth, 0), true, true));
-  if (prism.IsDone && !prism.IsDone()) throw new Error('押し出し形状を生成できませんでした');
-  const shape = scope.add(prism.Shape());
-  return shape;
+function primitiveShape(oc: any, scope: OcctScope, item: Item): any {
+  const primitive = item.primitive;
+  if (!primitive) throw new Error('プリミティブデータがありません');
+  return primitiveFromParams(oc, scope, primitive.type, primitive.params);
 }
 
 function shapeToWorld(oc: any, scope: OcctScope, localShape: any, obj: THREE.Object3D): any {
@@ -234,8 +206,6 @@ function itemToWorldShape(oc: any, scope: OcctScope, item: Item): any {
     localShape = readStepShape(oc, scope, item.brep.step);
   } else if (item.kind === 'primitive') {
     localShape = primitiveShape(oc, scope, item);
-  } else if (item.kind === 'extrude') {
-    localShape = extrudeShape(oc, scope, item);
   } else {
     throw new Error('パイプはOCCT B-rep演算の対象外です');
   }
@@ -292,6 +262,24 @@ function resultFromShape(oc: any, scope: OcctScope, shape: any): BrepData {
   const step = writeStep(oc, scope, shape);
   const mesh = tessellate(oc, scope, shape);
   return { step, mesh };
+}
+
+/** プリミティブをOCCT B-repとして生成し、STEPと表示用テッセレーションを返す。 */
+export async function occtPrimitiveData(
+  type: NonNullable<Item['primitive']>['type'],
+  params: Record<string, number>,
+): Promise<BrepData> {
+  const oc = await ensureOcct();
+  const scope = new OcctScope();
+  try {
+    const shape = primitiveFromParams(oc, scope, type, params);
+    return resultFromShape(oc, scope, shape);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error(`OCCTプリミティブ生成 (${type}): ${reason}`);
+  } finally {
+    scope.dispose();
+  }
 }
 
 export async function occtBoolean(base: Item, tool: Item, op: OcctBooleanOp): Promise<BrepData> {
