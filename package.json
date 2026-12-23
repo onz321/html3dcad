@@ -1,0 +1,25 @@
+{
+  "name": "html3dcad",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:external": "node build.mjs --external",
+    "dev": "node build.mjs --watch --external",
+    "serve": "node serve.mjs",
+    "typecheck": "tsc --noEmit",
+    "audit:contrast": "node scripts/audit-contrast.mjs"
+  },
+  "dependencies": {
+    "dxf-parser": "^1.1.2",
+    "opencascade.js": "1.1.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@esbuild/win32-x64": "0.28.2",
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

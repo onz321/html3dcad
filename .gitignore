@@ -1,0 +1,7 @@
+node_modules/
+.pnpm-store/
+dist/
+.loop/
+graphify-out/
+verify-shots/
+*.log

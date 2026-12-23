@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HTML 3D CAD</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #eef1f5;
+      --panel: #ffffff;
+      --panel-2: #f3f5f8;
+      --border: #d2d9e3;
+      --control: #7c8899;
+      --text: #1c2430;
+      --text-dim: #4b5869;
+      --accent: #1a6ed0;
+      --accent-2: #155fb5;
+      --accent-soft: #e3eefb;
+      --danger: #b42318;
+      --ok: #137346;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Yu Gothic UI", sans-serif;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--bg);
+      overflow: hidden;
+      user-select: none;
+    }
+    #app { display: flex; flex-direction: column; height: 100vh; }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 8px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex: 0 0 auto;
+    }
+    header h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .5px; }
+    #save-status { font-size: 12px; color: var(--text-dim); margin-left: auto; }
+
+    #layout { display: flex; flex: 1 1 auto; min-height: 0; }
+
+    aside {
+      background: var(--panel);
+      overflow-y: auto;
+      flex: 0 0 auto;
+    }
+    #left { width: 220px; border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+    #right { width: 260px; border-left: 1px solid var(--border); }
+
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+      color: var(--text-dim);
+      padding: 10px 12px 6px;
+    }
+    #toolbar { padding: 6px 10px 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 10px;
+      border: 1px solid var(--control);
+      border-radius: 6px;
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .tool-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .tool-btn.active, .tool-btn.active:hover { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+    .tool-btn:disabled { cursor: default; opacity: .6; }
+
+    .seg { display: flex; gap: 0; border: 1px solid var(--control); border-radius: 6px; overflow: hidden; }
+    .seg button {
+      padding: 6px 8px; background: var(--panel-2); color: var(--text);
+      border: none; cursor: pointer; font-size: 12px;
+    }
+    .seg button + button { border-left: 1px solid var(--control); }
+    .seg button:hover { background: var(--accent-soft); }
+    .seg button.active, .seg button.active:hover { background: var(--accent-2); color: #fff; }
+
+    #object-list { flex: 1 1 auto; overflow-y: auto; padding: 0 8px 12px; }
+    .list-item {
+      padding: 6px 8px;
+      margin: 2px 0;
+      border-radius: 5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .list-item:hover { background: var(--accent-soft); }
+    .list-item.selected { background: var(--accent-2); color: #fff; }
+    .list-item.hidden { color: var(--text-dim); background: #f4f6f9; font-style: italic; }
+    .eye-btn {
+      margin-left: auto; background: transparent; border: none;
+      color: var(--text-dim); cursor: pointer; font-size: 11px; padding: 0 4px;
+    }
+    .list-item.selected .eye-btn { color: #fff; }
+    .swatch { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto; border: 1px solid rgba(20,35,55,.35); }
+
+    #viewport-wrap { flex: 1 1 auto; position: relative; min-width: 0; }
+    #viewport { width: 100%; height: 100%; display: block; outline: none; }
+    .hint {
+      position: absolute; left: 12px; bottom: 10px;
+      font-size: 11px; color: var(--text-dim);
+      background: rgba(255,255,255,.92); padding: 4px 8px; border-radius: 4px;
+      box-shadow: 0 1px 4px rgba(25,45,75,.14);
+      pointer-events: none;
+      z-index: 3;
+    }
+    .float-toolbar {
+      position: absolute; left: 12px; top: 10px;
+      display: flex; gap: 6px;
+      background: rgba(255,255,255,.92); border: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(25,45,75,.14);
+      border-radius: 8px; padding: 5px;
+      backdrop-filter: blur(6px);
+      z-index: 3;
+    }
+    .float-toolbar button {
+      padding: 5px 10px; border-radius: 6px;
+      border: 1px solid var(--control); background: var(--panel-2); color: var(--text);
+      cursor: pointer; font-size: 12px; white-space: nowrap;
+    }
+    .float-toolbar button:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .dimension-layer, .edge-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 2;
+    }
+
+    #properties { padding: 4px 12px 16px; }
+    .prop-group { margin: 10px 0; }
+    .prop-label { font-size: 11px; color: var(--text-dim); margin-bottom: 4px; display: block; }
+    .prop-row { display: grid; grid-template-columns: 18px 1fr; gap: 4px; align-items: center; margin: 3px 0; }
+    .prop-row .axis { font-size: 11px; color: var(--text-dim); text-align: center; }
+    input[type="number"], input[type="text"], input[type="color"] {
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid var(--control);
+      border-radius: 5px;
+      color: var(--text);
+      padding: 5px 7px;
+      font-size: 12px;
+    }
+    input::placeholder { color: var(--text-dim); opacity: 1; }
+    input[type="color"] { height: 30px; padding: 2px; cursor: pointer; }
+    input[type="number"]:focus, input[type="text"]:focus, input[type="color"]:focus {
+      outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(26,110,208,.16);
+    }
+    input[type="checkbox"] { width: auto; margin-right: 6px; }
+    input[type="range"] { width: 100%; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+
+    .btn {
+      display: block; width: 100%;
+      padding: 7px 10px; margin: 5px 0;
+      border: 1px solid var(--control); border-radius: 6px;
+      background: var(--panel-2); color: var(--text);
+      cursor: pointer; font-size: 12px; text-align: left;
+    }
+    .btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .btn.danger { color: var(--danger); }
+    .btn.danger:hover { border-color: var(--danger); background: #fdf0ee; }
+
+    .empty { color: var(--text-dim); padding: 10px; font-size: 12px; }
+    .muted { color: var(--text-dim); font-size: 11px; line-height: 1.5; }
+    .route-details {
+      margin-top: 8px;
+      border: 1px solid var(--control);
+      border-radius: 6px;
+      padding: 6px 8px;
+      background: #f4f7fa;
+    }
+    .route-details summary {
+      cursor: pointer;
+      font-size: 11px;
+      color: var(--text-dim);
+      user-select: none;
+    }
+    .route-details[open] summary { color: var(--text); margin-bottom: 4px; }
+    .route-input {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 4px;
+      background: #ffffff;
+      border: 1px solid var(--control);
+      border-radius: 5px;
+      color: var(--text);
+      padding: 5px 6px;
+      font-size: 11px;
+      font-family: Consolas, "Courier New", monospace;
+      line-height: 1.45;
+      resize: vertical;
+      min-height: 62px;
+      user-select: text;
+    }
+    .route-input:focus { outline: none; border-color: var(--accent); }
+    .route-error {
+      font-size: 10.5px;
+      color: var(--danger);
+      margin-top: 3px;
+      line-height: 1.35;
+      white-space: pre-wrap;
+    }
+    .route-error.ok { color: var(--ok); }
+    .route-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .route-actions .tool-btn { padding: 4px 7px; font-size: 11px; }
+    .prop-group .route-input { min-height: 74px; }
+    .gap-details {
+      margin: 12px 0 4px;
+      border: 1px solid var(--control);
+      border-radius: 6px;
+      padding: 6px 8px;
+      background: #f4f7fa;
+    }
+    .gap-details summary {
+      cursor: pointer;
+      font-size: 11px;
+      color: var(--text-dim);
+      user-select: none;
+    }
+    .gap-details[open] summary { color: var(--text); margin-bottom: 4px; }
+    .gap-select {
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid var(--control);
+      border-radius: 5px;
+      color: var(--text);
+      padding: 5px 7px;
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    .gap-select:focus { outline: none; border-color: var(--accent); }
+    .gap-axis { margin-top: 2px; }
+    .gap-row { display: flex; align-items: flex-end; gap: 6px; margin-top: 6px; }
+    .gap-row > div { flex: 1 1 auto; min-width: 0; }
+    .gap-row .tool-btn { padding: 5px 8px; font-size: 11px; }
+    .gap-current { margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1>HTML 3D CAD</h1>
+      <span id="save-status">—</span>
+    </header>
+    <div id="layout">
+      <aside id="left">
+        <div class="section-title">作成</div>
+        <div id="toolbar"></div>
+        <div class="section-title">オブジェクト</div>
+        <div id="object-list"></div>
+      </aside>
+      <main id="viewport-wrap">
+        <canvas id="viewport"></canvas>
+        <svg id="edge-layer" class="edge-layer" aria-hidden="true"></svg>
+        <svg id="face-layer" class="edge-layer" aria-hidden="true"></svg>
+        <svg id="dimension-layer" class="dimension-layer" aria-hidden="true"></svg>
+        <div class="float-toolbar">
+          <button id="btn-home" title="ホーム（アイソメビュー）">🏠 ホーム</button>
+          <button id="btn-fit" title="全オブジェクトを画面に収める">⤢ 全体表示</button>
+        </div>
+        <div class="hint">左ドラッグ: 回転 ／ パン: 中・右・Shift+左ドラッグ ／ ズーム: ホイール ／ 移動は図形に吸着(Altで無効) ／ W移動 E回転 R拡大 ／ Del削除 ／ Ctrl+Z 戻す</div>
+      </main>
+      <aside id="right">
+        <div class="section-title">プロパティ</div>
+        <div id="properties"></div>
+      </aside>
+    </div>
+  </div>
+  <input type="file" id="file-input" accept="application/json,.json" hidden />
+  <input type="file" id="dxf-input" accept=".dxf,application/dxf" hidden />
+  <script>/*__INLINE_JS__*/</script>
+</body>
+</html>
