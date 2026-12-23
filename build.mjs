@@ -42,6 +42,12 @@ async function build() {
   const js = await readFile(bundleFile, 'utf8');
   const safeJs = js.replace(/<\/script>/gi, '<\\/script>');
   const template = await readFile(templatePath, 'utf8');
+  const licenseText = (await readFile(path.join(root, 'LICENSE'), 'utf8')).trim();
+  const licenseComment =
+    `<!--\nHTML 3D CAD — MIT License\n\n${licenseText}\n\n` +
+    'Third-party components: three.js (MIT), dxf-parser (MIT), opencascade.js / Open CASCADE Technology (LGPL-2.1 with Open CASCADE exception).\n' +
+    'See THIRD_PARTY_NOTICES.md and THIRD_PARTY_NOTICES-opencascade.js.txt in the project repository:\n' +
+    'https://github.com/onz321/html3dcad\n-->';
   let html;
   if (singleFile) {
     const wasmBase64 = (await readFile(wasmSource)).toString('base64');
@@ -52,6 +58,7 @@ async function build() {
     html = template.replace('/*__INLINE_JS__*/', () => safeJs);
     await copyFile(wasmSource, path.join(outDir, 'opencascade.wasm'));
   }
+  html = html.replace('<!DOCTYPE html>', () => `<!DOCTYPE html>\n${licenseComment}`);
   await writeFile(outFile, html, 'utf8');
   if (singleFile) await unlink(bundleFile).catch(() => {});
   const sizeMb = (Buffer.byteLength(html, 'utf8') / (1024 * 1024)).toFixed(1);

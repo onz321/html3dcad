@@ -201,10 +201,20 @@ pnpm serve
 - オンラインデモ（GitHub Pages）は公開しません。配布はGitHub Releasesからのダウンロードのみです。
 - `main` ブランチへ push すると [`.github/workflows/ci.yml`](.github/workflows/ci.yml) が `pnpm typecheck`・`pnpm audit:contrast`・`pnpm build:external` を実行してビルドを検証します（デプロイは行いません）。
 - `v1.0.0` のようなタグ（`v*`）を push すると [`.github/workflows/release.yml`](.github/workflows/release.yml) が実行され、GitHub Releases に次のビルド済み成果物を添付します。
-  - `html3dcad-single-<tag>.html`: OCCT WASMを内包した単一HTML（ダウンロードして `file://` で開ける完全版）
-  - `html3dcad-external-<tag>.zip`: 軽量HTML＋外部WASM（`index.html` / `app.js` / `opencascade.wasm`）のHTTP配信用セット
+  - `html3dcad-single-<tag>.html`: OCCT WASMを内包した単一HTML（ダウンロードして `file://` で開ける完全版。MITライセンス表記と第三者ライセンス概要をHTMLコメントに内包）
+  - `html3dcad-external-<tag>.zip`: 軽量HTML＋外部WASM（`index.html` / `app.js` / `opencascade.wasm`）と `LICENSE`・`THIRD_PARTY_NOTICES.md`・`licenses/` のHTTP配信用セット
   - `SHA256SUMS.txt`
 - ビルド用の大きな生成物（`dist/` や `node_modules/`）はリポジトリへコミットせず、GitHub Releases から配布します。
+
+## ライセンス
+
+- 本アプリのソースコード: **MIT License** — [`LICENSE`](LICENSE)
+- 第三者コンポーネントとライセンス一覧: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+  - three.js: MIT（[`licenses/three-LICENSE.txt`](licenses/three-LICENSE.txt)）
+  - dxf-parser: MIT（[`licenses/dxf-parser-LICENSE.txt`](licenses/dxf-parser-LICENSE.txt)）
+  - opencascade.js / Open CASCADE Technology (OCCT): LGPL-2.1（Open CASCADE exception付き）。完全なLGPL 2.1文面は [`THIRD_PARTY_NOTICES-opencascade.js.txt`](THIRD_PARTY_NOTICES-opencascade.js.txt)
+  - ビルドツール（esbuild: MIT、TypeScript: Apache-2.0）のライセンス文面も `licenses/` に同梱
+- B-rep機能で利用する `opencascade.wasm.wasm` は `opencascade.js` 1.1.1 の未改変ファイルをそのまま同梱しています。OCCT/opencascade.js 自体のライセンスは MIT ではなく LGPL-2.1 です。
 
 ## 開発
 
@@ -221,6 +231,10 @@ pnpm serve          # dist/ をローカルHTTP配信（http://127.0.0.1:5173/�
 ### 構成
 
 ```
+LICENSE              # 本プロジェクトのMITライセンス
+THIRD_PARTY_NOTICES.md              # 第三者コンポーネントのライセンス一覧
+THIRD_PARTY_NOTICES-opencascade.js.txt # LGPL 2.1 全文（opencascade.js / OCCT）
+licenses/            # three.js・dxf-parser・esbuild・TypeScript のライセンス文面
 index.template.html  # HTML/CSS 雛形（<script> がバンドルで置換される）
 build.mjs            # esbuild で src/main.ts をバンドルし単一 HTML へ
 src/

@@ -30,6 +30,8 @@ jobs:
       - name: Package external bundle
         run: |
           mkdir -p release
+          cp LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_NOTICES-opencascade.js.txt dist/
+          cp -r licenses dist/
           (cd dist && zip -rq ../release/html3dcad-external-${{ github.ref_name }}.zip .)
       - name: Build single-file HTML
         run: pnpm build
